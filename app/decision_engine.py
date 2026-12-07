@@ -5,8 +5,29 @@ that produces the same ScalingDecision schema; the eval harness later
 compares the two against each other.
 """
 
+import logging
+
 from app.config import settings
 from app.models import Action, ContainerStats, ScalingDecision, Severity
+
+log = logging.getLogger("scaly.decision")
+
+
+def decide(stats: ContainerStats, history_context: str | None = None) -> ScalingDecision:
+    """LLM first (if configured), rule engine as the guaranteed fallback.
+
+    Imported lazily to avoid a hard dependency on httpx/the Groq client
+    for anyone who only wants the rule engine.
+    """
+    if settings.groq_api_key:
+        from app.llm_service import analyze
+
+        ai_decision = analyze(stats, history_context)
+        if ai_decision is not None:
+            return ai_decision
+        log.info("Falling back to rule engine for %s", stats.container_name)
+
+    return rule_based_decision(stats)
 
 
 def rule_based_decision(stats: ContainerStats) -> ScalingDecision:

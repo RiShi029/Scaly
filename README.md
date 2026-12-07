@@ -5,11 +5,12 @@ decides whether to scale up, scale down, or restart it, and — unlike a lot
 of toy auto-scaler demos — actually routes traffic to the replicas it
 creates, via Traefik.
 
-This is Phase 1: a working rule-based scaler with real Docker control and
-real load-balancing. Phase 2 (in progress) swaps the decision in for an
-LLM call (Groq) with a strict output schema, retry-on-invalid-JSON, and a
-fallback to this same rule engine. Phase 3 adds a small RAG memory so past
-scaling decisions inform new ones, and Phase 4 adds an evaluation harness
+Phase 1 was a working rule-based scaler with real Docker control and real
+load-balancing. Phase 2 (this one) adds a Groq LLM decision layer with a
+strict output schema, retry-on-invalid-JSON, and a transparent fallback
+to the Phase 1 rule engine whenever the model is unavailable or its
+output doesn't validate. Phase 3 will add a small RAG memory so past
+scaling decisions inform new ones, and Phase 4 an evaluation harness
 that checks whether each decision actually helped.
 
 ## Why this exists
@@ -39,11 +40,17 @@ strict `ScalingDecision` schema.
 
 - **`target_app/`** — the trivial app being scaled (FastAPI, a few CPU-burning endpoints).
 - **`app/docker_service.py`** — the only module that talks to Docker; everything else is testable without a daemon.
-- **`app/decision_engine.py`** — the rule-based baseline (and fallback for Phase 2's LLM engine).
+- **`app/decision_engine.py`** — `decide()` dispatches to the LLM (if configured) and falls back to `rule_based_decision()` on any failure.
+- **`app/llm_service.py`** — the Groq call: strict schema prompt, Pydantic validation, one retry with the validation error fed back to the model, then it's the caller's problem (i.e. the rule engine's).
 - **`app/scaler.py`** — one monitor → decide → act cycle, with a cooldown so decisions don't thrash.
 - **`app/main.py`** — FastAPI app; runs the cycle on a background loop and exposes `/status`, `/trigger`, `/scale-up`, `/scale-down`.
 
 ## Running it
+
+Without a Groq API key, every decision comes from the rule engine — that
+always works and needs no setup. To turn on the LLM layer, copy
+`.env.example` to `.env` and set `SCALY_GROQ_API_KEY` (free tier at
+[console.groq.com](https://console.groq.com)).
 
 ```bash
 docker compose up -d --build
@@ -52,6 +59,7 @@ docker compose up -d --build
 - Traffic goes through Traefik: `http://localhost/hello`, `http://localhost/compute?iterations=500000`
 - Traefik dashboard: `http://localhost:8085/dashboard/`
 - Scaly's own API: `http://localhost:9000/status`
+- LLM reliability (schema-validation success/retry/fallback rate): `http://localhost:9000/llm-stats`
 
 Generate load against `/compute` with a high `iterations` value (or hit it
 in a loop) until CPU crosses 70% — within one monitor cycle Scaly spins up
@@ -70,6 +78,6 @@ pytest
 ## Roadmap
 
 - [x] Rule-based engine, real Docker control, Traefik load-balancing
-- [ ] LLM decision engine (Groq) with strict schema + retry + fallback to the rule engine
+- [x] LLM decision engine (Groq) with strict schema + retry + fallback to the rule engine
 - [ ] RAG memory (Chroma + local embeddings) over past snapshots/decisions
 - [ ] Outcome evaluation: label each decision success/neutral/backfired after the fact, backtest AI vs. rule-based agreement

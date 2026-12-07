@@ -67,3 +67,14 @@ def manual_scale_up():
 def manual_scale_down():
     removed = docker_service.scale_down()
     return {"success": removed is not None, "replicas": docker_service.get_current_replica_count()}
+
+
+@app.get("/llm-stats")
+def llm_stats():
+    """Reliability of the Groq decision layer: how often it was valid on
+    the first try, needed a retry, or failed outright (falling back to
+    the rule engine). Empty/zero if no Groq API key is configured.
+    """
+    from app.llm_service import LLM_STATS
+
+    return LLM_STATS.as_dict()

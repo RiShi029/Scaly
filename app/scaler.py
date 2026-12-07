@@ -1,10 +1,10 @@
 """Orchestrates one monitor → decide → act cycle.
 
-Kept deliberately simple for Phase 1: only the base container's metrics
-drive the decision (mirrors the pattern used to avoid a scale-up/down
-feedback loop where newly spawned replicas trigger their own scaling).
-Phase 2 swaps `rule_based_decision` for an LLM call with this exact
-function as the fallback — nothing else changes.
+Only the base container's metrics drive the decision (avoids a
+scale-up/down feedback loop where newly spawned replicas trigger their
+own scaling). `decision_engine.decide()` tries the Groq LLM first (if
+configured) and transparently falls back to the rule engine — this
+module doesn't know or care which one actually produced the decision.
 """
 
 import logging
@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 
 from app.config import settings
-from app.decision_engine import rule_based_decision
+from app.decision_engine import decide
 from app.docker_service import docker_service
 from app.models import Action, ContainerStats, ScalingDecision
 
@@ -62,7 +62,7 @@ def monitor_and_scale() -> None:
         return
     state.last_stats = stats
 
-    decision = rule_based_decision(stats)
+    decision = decide(stats)
     state.last_decision = decision
 
     now = time.time()
