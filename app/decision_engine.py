@@ -1,0 +1,70 @@
+"""Rule-based scaling decisions.
+
+This is the baseline/fallback engine. Phase 2 adds an LLM-backed engine
+that produces the same ScalingDecision schema; the eval harness later
+compares the two against each other.
+"""
+
+from app.config import settings
+from app.models import Action, ContainerStats, ScalingDecision, Severity
+
+
+def rule_based_decision(stats: ContainerStats) -> ScalingDecision:
+    if stats.status in ("exited", "dead"):
+        return ScalingDecision(
+            action=Action.RESTART,
+            reason=f"Container status is '{stats.status}'",
+            severity=Severity.HIGH,
+            summary="Container is down — restarting",
+            fix_plan=[
+                "Capture current logs before restart",
+                "Restart the container",
+                "Watch logs for 60s after restart",
+            ],
+            source="RULE",
+        )
+
+    if stats.cpu_percent > settings.cpu_threshold:
+        return ScalingDecision(
+            action=Action.SCALE_UP,
+            reason=f"CPU at {stats.cpu_percent:.1f}% exceeds {settings.cpu_threshold}% threshold",
+            severity=Severity.HIGH if stats.cpu_percent > 85 else Severity.MEDIUM,
+            summary="CPU pressure — scaling up",
+            fix_plan=["Start one additional replica", "Monitor CPU for 2 minutes"],
+            source="RULE",
+        )
+
+    if stats.memory_percent > settings.memory_threshold:
+        return ScalingDecision(
+            action=Action.SCALE_UP,
+            reason=f"Memory at {stats.memory_percent:.1f}% exceeds {settings.memory_threshold}% threshold",
+            severity=Severity.HIGH,
+            summary="Memory pressure — scaling up",
+            fix_plan=["Start one additional replica", "Check for memory leak indicators"],
+            source="RULE",
+        )
+
+    if (
+        stats.cpu_percent < settings.cpu_low_threshold
+        and stats.memory_percent < settings.memory_low_threshold
+    ):
+        return ScalingDecision(
+            action=Action.SCALE_DOWN,
+            reason=(
+                f"CPU {stats.cpu_percent:.1f}% and memory {stats.memory_percent:.1f}% "
+                "both below thresholds"
+            ),
+            severity=Severity.LOW,
+            summary="Low utilisation — scaling down",
+            fix_plan=["Remove the newest replica", "Verify remaining replicas absorb traffic"],
+            source="RULE",
+        )
+
+    return ScalingDecision(
+        action=Action.NONE,
+        reason=f"CPU {stats.cpu_percent:.1f}%, memory {stats.memory_percent:.1f}% — within bounds",
+        severity=Severity.LOW,
+        summary="System healthy — no action required",
+        fix_plan=["Continue monitoring"],
+        source="RULE",
+    )

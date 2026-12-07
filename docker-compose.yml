@@ -1,0 +1,71 @@
+version: "3.8"
+
+services:
+
+  # ── Traefik: watches the Docker socket, auto-discovers any container
+  #    labeled traefik.enable=true, and load-balances across every
+  #    container sharing the same service name (target-app-1 AND every
+  #    replica Scaly spins up later land in the same backend pool).
+  traefik:
+    image: traefik:v3.1
+    container_name: traefik
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedByDefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--api.insecure=true"
+    ports:
+      - "80:80"      # client traffic goes here, NOT to target-app-1 directly
+      - "8085:8080"  # Traefik dashboard — http://localhost:8085/dashboard/
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - scaly-net
+    restart: unless-stopped
+
+  # ── Scaly: the auto-scaler itself ───────────────────────────────
+  scaly:
+    build: .
+    container_name: scaly
+    ports:
+      - "9000:9000"
+    environment:
+      - SCALY_DOCKER_HOST=unix:///var/run/docker.sock
+      - SCALY_CONTAINER_PREFIX=target-app
+      - SCALY_BASE_CONTAINER_NAME=target-app-1
+      - SCALY_NETWORK_NAME=scaly-net
+      - SCALY_IMAGE_NAME=scaly-target-app:latest
+      - SCALY_MIN_CONTAINERS=1
+      - SCALY_MAX_CONTAINERS=5
+      - SCALY_MONITOR_INTERVAL_SECONDS=15
+      - SCALY_COOLDOWN_SECONDS=60
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - scaly-net
+    depends_on:
+      - target-app-1
+      - traefik
+    restart: unless-stopped
+
+  # ── target-app-1: the base replica, always running ──────────────
+  target-app-1:
+    build: ./target_app
+    image: scaly-target-app:latest
+    container_name: target-app-1
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=scaly-net"
+      - "traefik.http.routers.target-app.rule=PathPrefix(`/`)"
+      - "traefik.http.services.target-app.loadbalancer.server.port=8000"
+      - "traefik.http.services.target-app.loadbalancer.healthcheck.path=/health"
+      - "traefik.http.services.target-app.loadbalancer.healthcheck.interval=5s"
+      - "scaly.managed=true"
+    networks:
+      - scaly-net
+    restart: unless-stopped
+
+networks:
+  scaly-net:
+    driver: bridge
+    name: scaly-net
