@@ -6,12 +6,14 @@ of toy auto-scaler demos — actually routes traffic to the replicas it
 creates, via Traefik.
 
 Phase 1 was a working rule-based scaler with real Docker control and real
-load-balancing. Phase 2 (this one) adds a Groq LLM decision layer with a
-strict output schema, retry-on-invalid-JSON, and a transparent fallback
-to the Phase 1 rule engine whenever the model is unavailable or its
-output doesn't validate. Phase 3 will add a small RAG memory so past
-scaling decisions inform new ones, and Phase 4 an evaluation harness
-that checks whether each decision actually helped.
+load-balancing. Phase 2 added a Groq LLM decision layer with a strict
+output schema, retry-on-invalid-JSON, and a transparent fallback to the
+Phase 1 rule engine whenever the model is unavailable or its output
+doesn't validate. Phase 3 (this one) adds a RAG memory layer (Chroma +
+local embeddings) so the LLM's prompt is grounded in similar past
+snapshots and decisions for that same container, not just the current
+reading. Phase 4 will add an evaluation harness that checks whether
+each decision actually helped.
 
 ## Why this exists
 
@@ -43,7 +45,8 @@ strict `ScalingDecision` schema.
 - **`app/decision_engine.py`** — `decide()` dispatches to the LLM (if configured) and falls back to `rule_based_decision()` on any failure.
 - **`app/llm_service.py`** — the Groq call: strict schema prompt, Pydantic validation, one retry with the validation error fed back to the model, then it's the caller's problem (i.e. the rule engine's).
 - **`app/smoothing.py`** — a 3-sample rolling average over CPU/memory before a decision is made. Found live: a single `docker stats` snapshot is noisy for bursty workloads (one cycle read 0.2% CPU, the next read 100%); averaging the last few readings filters that without meaningfully delaying a real, sustained spike.
-- **`app/scaler.py`** — one monitor → decide → act cycle, with a cooldown so decisions don't thrash.
+- **`app/memory_service.py`** — RAG memory. Every snapshot and every decision is embedded (`fastembed`, `BAAI/bge-small-en-v1.5`, baked into the image at build time) and stored in a local Chroma collection, scoped and pruned per container. Before each LLM call, `decision_engine.decide()` pulls the `k` most similar past snapshots/decisions for that container and the prompt is given explicit instructions on how to use them: treat a steady climb across similar past readings as a reason to act proactively, avoid undoing a scale-up that just happened, and raise severity if recent scale-ups haven't brought metrics down.
+- **`app/scaler.py`** — one monitor → decide → act cycle, with a cooldown so decisions don't thrash. Persists a snapshot and decision to memory every cycle, regardless of which engine decided.
 - **`app/main.py`** — FastAPI app; runs the cycle on a background loop and exposes `/status`, `/trigger`, `/scale-up`, `/scale-down`.
 
 ## Running it
@@ -80,5 +83,5 @@ pytest
 
 - [x] Rule-based engine, real Docker control, Traefik load-balancing
 - [x] LLM decision engine (Groq) with strict schema + retry + fallback to the rule engine
-- [ ] RAG memory (Chroma + local embeddings) over past snapshots/decisions
+- [x] RAG memory (Chroma + local embeddings) over past snapshots/decisions
 - [ ] Outcome evaluation: label each decision success/neutral/backfired after the fact, backtest AI vs. rule-based agreement
