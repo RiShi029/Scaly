@@ -47,16 +47,47 @@ class DockerService:
     def get_current_replica_count(self) -> int:
         return max(len(self.list_managed_containers()), 0)
 
+    def get_base_container(self) -> Container | None:
+        """Looks up the base container by name regardless of its state.
+
+        `list_managed_containers()` filters to running containers only
+        (correct for counting serving replicas), which means a crashed
+        base container would never be found through it — making the
+        RESTART rule unreachable. This looks it up directly instead.
+        """
+        try:
+            return self.client.containers.get(settings.base_container_name)
+        except Exception:
+            log.warning("Base container '%s' not found", settings.base_container_name)
+            return None
+
     # ── Metrics ──────────────────────────────────────────────────
 
     def get_container_stats(self, container: Container) -> ContainerStats | None:
         try:
             container.reload()
-            raw = container.stats(stream=False)
+            logs = container.logs(tail=50).decode(errors="replace")
 
+            if container.status != "running":
+                # Docker's stats API only reports live data for running
+                # containers — skip it so a crashed container still comes
+                # back as a normal ContainerStats (0% usage, real status)
+                # instead of get_container_stats() failing outright.
+                return ContainerStats(
+                    container_id=container.short_id,
+                    container_name=container.name,
+                    status=container.status,
+                    cpu_percent=0.0,
+                    memory_percent=0.0,
+                    memory_used_bytes=0,
+                    memory_limit_bytes=1,
+                    recent_logs=logs,
+                    timestamp=time.time(),
+                )
+
+            raw = container.stats(stream=False)
             cpu_percent = self._calc_cpu_percent(raw)
             mem_used, mem_limit, mem_percent = self._calc_memory(raw)
-            logs = container.logs(tail=50).decode(errors="replace")
 
             return ContainerStats(
                 container_id=container.short_id,
@@ -115,7 +146,8 @@ class DockerService:
                 network=settings.network_name,
                 labels=TRAEFIK_LABELS,
                 detach=True,
-                restart_policy={"Name": "unless-stopped"},
+                # No restart policy — a crashed replica is Scaly's own
+                # RESTART decision to make, not Docker's to pre-empt.
             )
             log.info("Scaled UP — started %s", name)
             return container

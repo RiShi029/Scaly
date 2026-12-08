@@ -56,14 +56,8 @@ _cpu_window = RollingWindow(maxlen=settings.smoothing_window)
 
 
 def monitor_and_scale() -> None:
-    containers = docker_service.list_managed_containers()
-    if not containers:
-        log.warning("No managed containers found — nothing to monitor")
-        return
-
-    base = next((c for c in containers if c.name == settings.base_container_name), None)
+    base = docker_service.get_base_container()
     if base is None:
-        log.warning("Base container '%s' not found", settings.base_container_name)
         return
 
     raw_stats = docker_service.get_container_stats(base)
@@ -74,15 +68,8 @@ def monitor_and_scale() -> None:
     smoothed_stats = _cpu_window.add(raw_stats)
     state.last_stats = smoothed_stats
 
-    decision = decide(smoothed_stats)
+    decision = decide(smoothed_stats, docker_service.get_current_replica_count())
     state.last_decision = decision
-
-    # Persisted regardless of which engine decided — this builds the
-    # history RAG retrieval draws on, and feeds Phase 4's eval harness,
-    # even during periods where the rule engine alone was deciding.
-    save_snapshot(smoothed_stats)
-    save_decision(smoothed_stats, decision)
-    label_pending_decisions(smoothed_stats.container_name, smoothed_stats)
 
     now = time.time()
     in_cooldown = (now - state.last_action_time) < settings.cooldown_seconds
@@ -98,6 +85,17 @@ def monitor_and_scale() -> None:
                 _cpu_window.reset()
     elif decision.action != Action.NONE and in_cooldown:
         log.debug("Decision %s skipped — cooldown active", decision.action)
+
+    # Persisted regardless of which engine decided — this builds the
+    # history RAG retrieval draws on, and feeds Phase 4's eval harness,
+    # even during periods where the rule engine alone was deciding.
+    # `acted` matters here: a SCALE_DOWN blocked by cooldown or the
+    # min/max limits never changed anything, so it can't honestly be
+    # judged SUCCESS/BACKFIRED later — save_decision marks those
+    # NOT_EXECUTED instead of handing them to the eval harness.
+    save_snapshot(smoothed_stats)
+    save_decision(smoothed_stats, decision, acted=acted)
+    label_pending_decisions(smoothed_stats.container_name, smoothed_stats)
 
     state.record(raw_stats, smoothed_stats, decision, acted)
     log.info(

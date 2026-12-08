@@ -83,3 +83,19 @@ def test_retention_prunes_oldest_rows(container_name, monkeypatch):
 
     rows = memory_service._snapshots.get(where={"container": container_name})
     assert len(rows["ids"]) <= 2
+
+
+def test_blocked_decision_is_marked_not_executed(container_name):
+    stats = _stats(container_name, cpu=10.0, mem=10.0)
+    memory_service.save_decision(stats, _decision(Action.SCALE_DOWN), acted=False)
+
+    rows = memory_service._decisions.get(where={"container": container_name})
+    assert rows["metadatas"][0]["outcome"] == "NOT_EXECUTED"
+
+
+def test_executed_decision_stays_pending(container_name):
+    stats = _stats(container_name, cpu=90.0)
+    memory_service.save_decision(stats, _decision(Action.SCALE_UP), acted=True)
+
+    rows = memory_service._decisions.get(where={"container": container_name})
+    assert rows["metadatas"][0]["outcome"] == "PENDING"

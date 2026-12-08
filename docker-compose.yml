@@ -52,6 +52,10 @@ services:
     restart: unless-stopped
 
   # ── target-app-1: the base replica, always running ──────────────
+  # No restart policy here on purpose: this container is Scaly's own
+  # self-healing responsibility (RESTART decisions), not Docker's. A
+  # competing `restart: unless-stopped` would make Docker win the race
+  # on every crash, leaving Scaly's RESTART rule unreachable in practice.
   target-app-1:
     build: ./target_app
     image: scaly-target-app:latest
@@ -66,7 +70,6 @@ services:
       - "scaly.managed=true"
     networks:
       - scaly-net
-    restart: unless-stopped
 
 networks:
   scaly-net:

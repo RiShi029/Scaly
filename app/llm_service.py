@@ -102,10 +102,23 @@ class LlmStats:
 LLM_STATS = LlmStats()
 
 
-def _build_prompt(stats: ContainerStats, history_context: str | None = None) -> str:
+def _build_prompt(
+    stats: ContainerStats,
+    history_context: str | None = None,
+    replica_count: int | None = None,
+) -> str:
     logs = stats.recent_logs or "(no logs available)"
     if len(logs) > 500:
         logs = "..." + logs[-500:]
+
+    fleet_section = ""
+    if replica_count is not None:
+        fleet_section = (
+            f"\n## Fleet state\n"
+            f"- Current replicas: {replica_count} (min {settings.min_containers}, max {settings.max_containers})\n"
+            f"- Already at the minimum? Choose NONE instead of SCALE_DOWN.\n"
+            f"- Already at the maximum? Choose NONE instead of SCALE_UP.\n"
+        )
 
     history_section = ""
     if history_context:
@@ -121,7 +134,7 @@ def _build_prompt(stats: ContainerStats, history_context: str | None = None) -> 
 - Status         : {stats.status}
 - CPU usage      : {stats.cpu_percent:.1f}%
 - Memory usage   : {stats.memory_percent:.1f}% ({stats.memory_used_bytes // (1024*1024)} MB / {stats.memory_limit_bytes // (1024*1024)} MB)
-
+{fleet_section}
 ## Recent log tail
 ```
 {logs}
@@ -175,7 +188,11 @@ def _parse(raw: str) -> ScalingDecision:
     return ScalingDecision.model_validate(parsed)
 
 
-def analyze(stats: ContainerStats, history_context: str | None = None) -> ScalingDecision | None:
+def analyze(
+    stats: ContainerStats,
+    history_context: str | None = None,
+    replica_count: int | None = None,
+) -> ScalingDecision | None:
     """Returns a validated AI ScalingDecision, or None if the caller should
     fall back to the rule engine (no key, HTTP failure, or invalid output
     even after one retry).
@@ -183,7 +200,7 @@ def analyze(stats: ContainerStats, history_context: str | None = None) -> Scalin
     if not settings.groq_api_key:
         return None
 
-    prompt = _build_prompt(stats, history_context)
+    prompt = _build_prompt(stats, history_context, replica_count)
     raw = _call_groq(prompt)
     if raw is None:
         LLM_STATS.http_error_fallback += 1

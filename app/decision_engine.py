@@ -13,8 +13,15 @@ from app.models import Action, ContainerStats, ScalingDecision, Severity
 log = logging.getLogger("scaly.decision")
 
 
-def decide(stats: ContainerStats) -> ScalingDecision:
+def decide(stats: ContainerStats, replica_count: int | None = None) -> ScalingDecision:
     """LLM first (if configured), rule engine as the guaranteed fallback.
+
+    `replica_count` (current fleet size) is passed through to the LLM
+    prompt so it doesn't suggest SCALE_DOWN at the minimum or SCALE_UP at
+    the maximum — the rule engine already enforces those limits itself
+    via docker_service, but the LLM path had no way to know them. It's
+    an explicit parameter rather than a live docker_service call so this
+    module (and its tests) never need a real Docker daemon.
 
     Imported lazily to avoid a hard dependency on httpx/the Groq client
     (and the memory store) for anyone who only wants the rule engine.
@@ -25,7 +32,7 @@ def decide(stats: ContainerStats) -> ScalingDecision:
         from app.memory_service import get_similar_context
 
         history_context = get_similar_context(stats)
-        ai_decision = analyze(stats, history_context)
+        ai_decision = analyze(stats, history_context, replica_count)
         if ai_decision is not None:
             shadow_compare(stats, ai_decision)
             return ai_decision

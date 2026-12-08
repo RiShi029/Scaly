@@ -24,7 +24,7 @@ import chromadb
 from fastembed import TextEmbedding
 
 from app.config import settings
-from app.models import ContainerStats, ScalingDecision
+from app.models import Action, ContainerStats, ScalingDecision
 
 log = logging.getLogger("scaly.memory")
 
@@ -85,9 +85,16 @@ def save_snapshot(stats: ContainerStats) -> None:
         log.exception("Failed to save snapshot to memory")
 
 
-def save_decision(stats: ContainerStats, decision: ScalingDecision) -> None:
+def save_decision(stats: ContainerStats, decision: ScalingDecision, acted: bool = True) -> None:
+    """`acted` is False when a non-NONE decision was blocked (cooldown, or
+    already at the min/max replica limit) and never actually ran. Those
+    get marked NOT_EXECUTED instead of PENDING so evaluation_service never
+    scores them as SUCCESS/BACKFIRED — a decision that changed nothing
+    can't honestly be judged by what the metrics did afterward.
+    """
     try:
         text = _decision_text(stats, decision)
+        outcome = "PENDING" if (decision.action == Action.NONE or acted) else "NOT_EXECUTED"
         _decisions.add(
             ids=[str(uuid.uuid4())],
             embeddings=[_embed(text)],
@@ -102,8 +109,9 @@ def save_decision(stats: ContainerStats, decision: ScalingDecision) -> None:
                     "memory_percent": stats.memory_percent,
                     "timestamp": stats.timestamp,
                     # Filled in later by evaluation_service once enough
-                    # time has passed to judge whether this decision helped.
-                    "outcome": "PENDING",
+                    # time has passed to judge whether this decision helped
+                    # (unless already finalized as NOT_EXECUTED above).
+                    "outcome": outcome,
                 }
             ],
         )
