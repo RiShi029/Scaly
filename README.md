@@ -113,7 +113,7 @@ was deliberately built to close.
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/<your-username>/scaly.git
+git clone https://github.com/RiShi029/Scaly.git
 cd scaly
 ```
 
