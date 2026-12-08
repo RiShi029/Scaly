@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     # LLM (wired in Phase 2 — safe to leave blank for now)
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SCALY_")
 

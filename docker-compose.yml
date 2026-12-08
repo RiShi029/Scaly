@@ -40,7 +40,7 @@ services:
       - SCALY_MONITOR_INTERVAL_SECONDS=15
       - SCALY_COOLDOWN_SECONDS=60
       - SCALY_GROQ_API_KEY=${SCALY_GROQ_API_KEY:-}
-      - SCALY_GROQ_MODEL=${SCALY_GROQ_MODEL:-llama-3.3-70b-versatile}
+      - SCALY_GROQ_MODEL=${SCALY_GROQ_MODEL:-openai/gpt-oss-120b}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
