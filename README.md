@@ -30,7 +30,7 @@ was deliberately built to close.
 - 📡 **Real load-balancing** — Traefik auto-discovers every replica by Docker label; no manual service registration, no config reload
 - ⏱ **Real-time monitoring loop** — reads real container stats via the Docker Engine API every N seconds, smoothed over a rolling window to filter single-sample noise
 - 📊 **Outcome evaluation** — backtests the AI against the rule engine on every decision (agreement rate) and labels past decisions SUCCESS / NEUTRAL / BACKFIRED once there's been time to see what happened
-- 🧪 **Fully tested** — 33 unit tests, zero external dependencies to run them (Docker and Groq are both mocked)
+- 🧪 **Fully tested** — 35 unit tests, zero external dependencies to run them (Docker and Groq are both mocked)
 - 🩹 **Self-healing** — a crashed or exited container is detected and restarted automatically
 
 ---
@@ -96,7 +96,7 @@ was deliberately built to close.
 - **Chroma + fastembed** — local, embedded RAG memory; no external vector DB and no extra API key for embeddings
 - **Traefik** — label-based auto-discovery and load-balancing across replicas
 - **Docker Compose** — wires Traefik, Scaly, and the demo workload together
-- **pytest** — 33 tests, fully mockable (no Docker daemon or live API key required to run them)
+- **pytest** — 35 tests, fully mockable (no Docker daemon or live API key required to run them)
 
 ---
 
@@ -114,7 +114,7 @@ was deliberately built to close.
 
 ```bash
 git clone https://github.com/RiShi029/Scaly.git
-cd scaly
+cd Scaly
 ```
 
 ### 2. Environment variables
@@ -147,7 +147,7 @@ pip install -r requirements.txt
 pytest -q
 ```
 
-All 33 tests run without Docker or a real API key — the Docker Engine API and Groq's HTTP API are both mocked.
+All 35 tests run without Docker or a real API key — the Docker Engine API and Groq's HTTP API are both mocked.
 
 ---
 
@@ -176,7 +176,17 @@ Numbers actually observed while building and testing this, not aspirational:
 - A new replica receives real traffic within one monitor cycle (≤15s) + Traefik's 5s health check
 - RAG memory and its embeddings run entirely on-device (fastembed) — no network call, no extra API key
 - Outcome labels (SUCCESS / NEUTRAL / BACKFIRED) are attached automatically ~2 monitor cycles after each decision
-- 33 unit tests, 0 external services required to run them
+- 35 unit tests, 0 external services required to run them
+
+---
+
+## ⚠️ Known Limitations
+
+Called out here on purpose rather than left for someone else to find:
+
+- **Only the base container's metrics drive decisions.** After a scale-up, traffic splits across replicas via Traefik, so the base container's own CPU reading can drop even if total load across the fleet hasn't. The 60s cooldown softens this but doesn't eliminate it. Averaging metrics across every replica would fix it, at the cost of an extra Docker API call per replica per cycle — a deliberate scope trade-off, not an oversight.
+- **Control endpoints have no auth.** Traefik's dashboard and Scaly's own `/scale-up` / `/scale-down` / `/trigger` endpoints are open to anyone who can reach them. Fine for a local demo; bind them to `localhost` (or put them behind auth) before exposing this beyond your own machine.
+- **Recent container logs go straight into the LLM prompt**, unsanitized. For a demo workload this is harmless, but anything an attacker could get logged would reach the model verbatim — worth sanitizing before pointing this at a real, internet-facing app.
 
 ---
 
