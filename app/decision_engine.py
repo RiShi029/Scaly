@@ -20,12 +20,14 @@ def decide(stats: ContainerStats) -> ScalingDecision:
     (and the memory store) for anyone who only wants the rule engine.
     """
     if settings.groq_api_key:
+        from app.evaluation_service import shadow_compare
         from app.llm_service import analyze
         from app.memory_service import get_similar_context
 
         history_context = get_similar_context(stats)
         ai_decision = analyze(stats, history_context)
         if ai_decision is not None:
+            shadow_compare(stats, ai_decision)
             return ai_decision
         log.info("Falling back to rule engine for %s", stats.container_name)
 

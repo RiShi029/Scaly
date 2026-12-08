@@ -79,3 +79,14 @@ def llm_stats():
     from app.llm_service import LLM_STATS
 
     return LLM_STATS.as_dict()
+
+
+@app.get("/eval-stats")
+def eval_stats():
+    """Phase 4: how often the LLM agreed with what the rule engine would
+    have decided on the same stats, plus how past decisions (from either
+    engine) turned out once there was enough time to judge them.
+    """
+    from app.evaluation_service import EVAL_STATS
+
+    return EVAL_STATS.as_dict()

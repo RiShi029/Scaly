@@ -98,7 +98,12 @@ def save_decision(stats: ContainerStats, decision: ScalingDecision) -> None:
                     "action": decision.action.value,
                     "severity": decision.severity.value,
                     "source": decision.source,
+                    "cpu_percent": stats.cpu_percent,
+                    "memory_percent": stats.memory_percent,
                     "timestamp": stats.timestamp,
+                    # Filled in later by evaluation_service once enough
+                    # time has passed to judge whether this decision helped.
+                    "outcome": "PENDING",
                 }
             ],
         )

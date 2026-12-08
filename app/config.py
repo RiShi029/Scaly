@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     memory_top_k: int = 3
     memory_retention: int = 300  # max rows kept per collection, per container
 
+    # Outcome evaluation (Phase 4): how many monitoring cycles to wait before
+    # judging a past decision against the metrics reading that followed it.
+    eval_lookahead_cycles: int = 2
+
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SCALY_")
 
 
