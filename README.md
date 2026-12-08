@@ -32,8 +32,8 @@ was deliberately built to close.
 - 📡 **Real load-balancing** — Traefik auto-discovers every replica by Docker label; no manual service registration, no config reload
 - ⏱ **Real-time monitoring loop** — reads real container stats via the Docker Engine API every N seconds, smoothed over a rolling window to filter single-sample noise
 - 📊 **Outcome evaluation** — backtests the AI against the rule engine on every decision (agreement rate) and labels past decisions SUCCESS / NEUTRAL / BACKFIRED once there's been time to see what happened
-- 🧪 **Fully tested** — 35 unit tests, zero external dependencies to run them (Docker and Groq are both mocked)
-- 🩹 **Self-healing** — a crashed or exited container is detected and restarted automatically
+- 🧪 **Fully tested** — 44 unit tests, zero external dependencies to run them (Docker and Groq are both mocked)
+- 🩹 **Self-healing** — the base container is restarted automatically, with Kubernetes-style back-off on crash loops; crashed replicas are cleaned up
 
 ---
 
@@ -72,7 +72,7 @@ was deliberately built to close.
 5. The prompt goes to Groq; the response is validated against the same `ScalingDecision` schema the rule engine produces.
 6. An invalid or unparsable response gets exactly one retry, with the validation error fed back to the model.
 7. If the AI still fails — or no API key is configured at all — the deterministic rule engine decides instead. The rest of the system never knows which one ran.
-8. If the cooldown has elapsed, the decision is executed (scale up, scale down, or restart); either way it's persisted to memory and shadow-compared against the rule engine for the agreement-rate metric.
+8. If the relevant throttle has elapsed — the scale-action cooldown for scale up/down, or its own Kubernetes-style back-off for restarts — the decision is executed; either way it's persisted to memory and shadow-compared against the rule engine for the agreement-rate metric.
 9. A few cycles later, that same decision is labeled SUCCESS / NEUTRAL / BACKFIRED based on what the metrics actually did next.
 
 ---
@@ -98,14 +98,14 @@ was deliberately built to close.
 - **Chroma + fastembed** — local, embedded RAG memory; no external vector DB and no extra API key for embeddings
 - **Traefik** — label-based auto-discovery and load-balancing across replicas
 - **Docker Compose** — wires Traefik, Scaly, and the demo workload together
-- **pytest** — 35 tests, fully mockable (no Docker daemon or live API key required to run them)
+- **pytest** — 44 tests, fully mockable (no Docker daemon or live API key required to run them)
 
 ---
 
 ## 🚦 Prerequisites
 
 - Docker Desktop (or Docker Engine) + Docker Compose
-- Python 3.11+ — only needed to run the test suite outside a container
+- Python 3.11 — only needed to run the test suite outside a container (the memory tests crash on Windows under 3.12)
 - A free [Groq API key](https://console.groq.com) — optional; without one, every decision comes from the rule engine
 
 ---
@@ -149,7 +149,7 @@ pip install -r requirements.txt
 pytest -q
 ```
 
-All 35 tests run without Docker or a real API key — the Docker Engine API and Groq's HTTP API are both mocked.
+All 44 tests run without Docker or a real API key — the Docker Engine API and Groq's HTTP API are both mocked.
 
 ---
 
@@ -178,7 +178,7 @@ Numbers actually observed while building and testing this, not aspirational:
 - A new replica receives real traffic within one monitor cycle (≤15s) + Traefik's 5s health check
 - RAG memory and its embeddings run entirely on-device (fastembed) — no network call, no extra API key
 - Outcome labels (SUCCESS / NEUTRAL / BACKFIRED) are attached automatically ~2 monitor cycles after each decision
-- 35 unit tests, 0 external services required to run them
+- 44 unit tests, 0 external services required to run them
 
 ---
 
