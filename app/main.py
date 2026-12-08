@@ -45,6 +45,7 @@ def health():
 def status():
     return {
         "current_replicas": docker_service.get_current_replica_count(),
+        "last_raw_stats": state.last_raw_stats.model_dump() if state.last_raw_stats else None,
         "last_stats": state.last_stats.model_dump() if state.last_stats else None,
         "last_decision": state.last_decision.model_dump() if state.last_decision else None,
         "history": state.history,

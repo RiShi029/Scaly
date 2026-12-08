@@ -15,6 +15,7 @@ from app.config import settings
 from app.decision_engine import decide
 from app.docker_service import docker_service
 from app.models import Action, ContainerStats, ScalingDecision
+from app.smoothing import RollingWindow
 
 log = logging.getLogger("scaly.scaler")
 
@@ -23,17 +24,22 @@ MAX_HISTORY = 50
 
 @dataclass
 class SchedulerState:
-    last_stats: ContainerStats | None = None
+    last_raw_stats: ContainerStats | None = None
+    last_stats: ContainerStats | None = None  # smoothed — what the decision actually saw
     last_decision: ScalingDecision | None = None
     last_action_time: float = 0.0
     history: list[dict] = field(default_factory=list)
 
-    def record(self, stats: ContainerStats, decision: ScalingDecision, acted: bool) -> None:
+    def record(
+        self, raw: ContainerStats, smoothed: ContainerStats, decision: ScalingDecision, acted: bool
+    ) -> None:
         self.history.append(
             {
-                "timestamp": stats.timestamp,
-                "cpu_percent": stats.cpu_percent,
-                "memory_percent": stats.memory_percent,
+                "timestamp": raw.timestamp,
+                "raw_cpu_percent": raw.cpu_percent,
+                "raw_memory_percent": raw.memory_percent,
+                "smoothed_cpu_percent": smoothed.cpu_percent,
+                "smoothed_memory_percent": smoothed.memory_percent,
                 "decision": decision.model_dump(),
                 "acted": acted,
                 "replica_count": docker_service.get_current_replica_count(),
@@ -44,6 +50,7 @@ class SchedulerState:
 
 
 state = SchedulerState()
+_cpu_window = RollingWindow(maxlen=settings.smoothing_window)
 
 
 def monitor_and_scale() -> None:
@@ -57,12 +64,15 @@ def monitor_and_scale() -> None:
         log.warning("Base container '%s' not found", settings.base_container_name)
         return
 
-    stats = docker_service.get_container_stats(base)
-    if stats is None:
+    raw_stats = docker_service.get_container_stats(base)
+    if raw_stats is None:
         return
-    state.last_stats = stats
+    state.last_raw_stats = raw_stats
 
-    decision = decide(stats)
+    smoothed_stats = _cpu_window.add(raw_stats)
+    state.last_stats = smoothed_stats
+
+    decision = decide(smoothed_stats)
     state.last_decision = decision
 
     now = time.time()
@@ -73,16 +83,22 @@ def monitor_and_scale() -> None:
         acted = _execute(decision, base.name)
         if acted:
             state.last_action_time = now
+            if decision.action == Action.RESTART:
+                # Pre-restart metrics are meaningless for smoothing the
+                # container's behavior after it comes back up.
+                _cpu_window.reset()
     elif decision.action != Action.NONE and in_cooldown:
         log.debug("Decision %s skipped — cooldown active", decision.action)
 
-    state.record(stats, decision, acted)
+    state.record(raw_stats, smoothed_stats, decision, acted)
     log.info(
-        "Decision: action=%s severity=%s source=%s reason=%s",
+        "Decision: action=%s severity=%s source=%s reason=%s (raw_cpu=%.1f%% smoothed_cpu=%.1f%%)",
         decision.action,
         decision.severity,
         decision.source,
         decision.reason,
+        raw_stats.cpu_percent,
+        smoothed_stats.cpu_percent,
     )
 
 

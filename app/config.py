@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     monitor_interval_seconds: int = 15
     cooldown_seconds: int = 60
 
+    # Rolling average over the last N raw samples before a decision is made —
+    # a single instantaneous Docker stats read is noisy for bursty workloads
+    # (confirmed live: one 15s cycle read 0.2% CPU, the next read 100%).
+    smoothing_window: int = 3
+
     # LLM (wired in Phase 2 — safe to leave blank for now)
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
