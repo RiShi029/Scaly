@@ -26,9 +26,17 @@ class Settings(BaseSettings):
     # (confirmed live: one 15s cycle read 0.2% CPU, the next read 100%).
     smoothing_window: int = 3
 
-    # LLM (wired in Phase 2 — safe to leave blank for now)
+    # LLM
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
+
+    # RAG memory (Phase 3): local vector store of past snapshots/decisions,
+    # used to give the LLM historical context. No external API — embeddings
+    # run on-device via fastembed (ONNX), so this works with no extra key.
+    chroma_persist_dir: str = ".chroma"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    memory_top_k: int = 3
+    memory_retention: int = 300  # max rows kept per collection, per container
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SCALY_")
 

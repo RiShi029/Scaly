@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from app.config import settings
 from app.decision_engine import decide
 from app.docker_service import docker_service
+from app.memory_service import save_decision, save_snapshot
 from app.models import Action, ContainerStats, ScalingDecision
 from app.smoothing import RollingWindow
 
@@ -74,6 +75,12 @@ def monitor_and_scale() -> None:
 
     decision = decide(smoothed_stats)
     state.last_decision = decision
+
+    # Persisted regardless of which engine decided — this builds the
+    # history RAG retrieval draws on, and feeds Phase 4's eval harness,
+    # even during periods where the rule engine alone was deciding.
+    save_snapshot(smoothed_stats)
+    save_decision(smoothed_stats, decision)
 
     now = time.time()
     in_cooldown = (now - state.last_action_time) < settings.cooldown_seconds

@@ -13,15 +13,17 @@ from app.models import Action, ContainerStats, ScalingDecision, Severity
 log = logging.getLogger("scaly.decision")
 
 
-def decide(stats: ContainerStats, history_context: str | None = None) -> ScalingDecision:
+def decide(stats: ContainerStats) -> ScalingDecision:
     """LLM first (if configured), rule engine as the guaranteed fallback.
 
     Imported lazily to avoid a hard dependency on httpx/the Groq client
-    for anyone who only wants the rule engine.
+    (and the memory store) for anyone who only wants the rule engine.
     """
     if settings.groq_api_key:
         from app.llm_service import analyze
+        from app.memory_service import get_similar_context
 
+        history_context = get_similar_context(stats)
         ai_decision = analyze(stats, history_context)
         if ai_decision is not None:
             return ai_decision

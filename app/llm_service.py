@@ -53,6 +53,19 @@ DECISION_RULES = """Decision rules:
 - NONE       -> everything healthy and stable
 fix_plan should have 3-5 concrete, actionable steps for the chosen action."""
 
+HISTORY_USAGE_INSTRUCTIONS = """
+## How to use the historical context above
+- CPU/memory climbing steadily across the similar past snapshots (not just the current
+  reading)? Treat that trend as a reason to scale up proactively, even if the current
+  reading alone is borderline.
+- A SCALE_UP decision appears in the similar past decisions within the last few minutes?
+  Prefer NONE over SCALE_DOWN even if current metrics look low — avoid undoing a recent
+  scale-up before it's had time to help.
+- Repeated SCALE_UP decisions in the history that didn't bring metrics down? Treat this
+  as a sign of a different underlying problem and raise the severity.
+- No similar history, or history that doesn't support an above pattern? Decide from the
+  current metrics alone, same as always."""
+
 
 class LlmStats:
     """Counts outcomes so the eval harness can report LLM reliability."""
@@ -96,8 +109,10 @@ def _build_prompt(stats: ContainerStats, history_context: str | None = None) -> 
 
     history_section = ""
     if history_context:
-        # Phase 3 (RAG memory) injects similar past snapshots/decisions here.
-        history_section = f"\n## Similar historical context\n{history_context}\n"
+        history_section = (
+            f"\n## Similar historical context (semantic search over past snapshots/decisions)\n"
+            f"{history_context}\n{HISTORY_USAGE_INSTRUCTIONS}\n"
+        )
 
     return f"""You are a senior DevOps engineer monitoring a containerized app.
 

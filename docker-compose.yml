@@ -43,6 +43,7 @@ services:
       - SCALY_GROQ_MODEL=${SCALY_GROQ_MODEL:-openai/gpt-oss-120b}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - chroma_data:/app/.chroma
     networks:
       - scaly-net
     depends_on:
@@ -71,3 +72,6 @@ networks:
   scaly-net:
     driver: bridge
     name: scaly-net
+
+volumes:
+  chroma_data:
