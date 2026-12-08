@@ -180,14 +180,6 @@ Numbers actually observed while building and testing this, not aspirational:
 
 ---
 
-## 🗺 Roadmap
-
-- [x] Phase 1 — rule-based engine, real Docker control, Traefik load-balancing
-- [x] Phase 2 — Groq LLM decision engine with strict schema + retry + fallback
-- [x] Phase 3 — RAG memory (Chroma + local embeddings) over past snapshots/decisions
-- [x] Phase 4 — outcome evaluation: label each decision success/neutral/backfired, backtest AI vs. rule-based agreement
-
----
 
 ## 📄 License
 
