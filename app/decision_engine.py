@@ -34,14 +34,21 @@ def decide(stats: ContainerStats, replica_count: int | None = None) -> ScalingDe
         history_context = get_similar_context(stats)
         ai_decision = analyze(stats, history_context, replica_count)
         if ai_decision is not None:
-            shadow_compare(stats, ai_decision)
+            shadow_compare(stats, ai_decision, replica_count)
             return ai_decision
         log.info("Falling back to rule engine for %s", stats.container_name)
 
-    return rule_based_decision(stats)
+    return rule_based_decision(stats, replica_count)
 
 
-def rule_based_decision(stats: ContainerStats) -> ScalingDecision:
+def rule_based_decision(
+    stats: ContainerStats, replica_count: int | None = None
+) -> ScalingDecision:
+    """`replica_count` lets the rule engine stop proposing an action it can
+    never execute — e.g. SCALE_DOWN at the minimum — which otherwise wastes a
+    decision cycle and, via `shadow_compare`, shows up as a false
+    disagreement with an AI that correctly said NONE in the same spot.
+    """
     if stats.status in ("exited", "dead"):
         return ScalingDecision(
             action=Action.RESTART,
@@ -56,7 +63,19 @@ def rule_based_decision(stats: ContainerStats) -> ScalingDecision:
             source="RULE",
         )
 
+    at_max = replica_count is not None and replica_count >= settings.max_containers
+    at_min = replica_count is not None and replica_count <= settings.min_containers
+
     if stats.cpu_percent > settings.cpu_threshold:
+        if at_max:
+            return ScalingDecision(
+                action=Action.NONE,
+                reason=f"CPU at {stats.cpu_percent:.1f}% but already at the maximum ({settings.max_containers}) replicas",
+                severity=Severity.LOW,
+                summary="At max capacity — can't scale up further",
+                fix_plan=["Continue monitoring", "Raise max_containers if load persists"],
+                source="RULE",
+            )
         return ScalingDecision(
             action=Action.SCALE_UP,
             reason=f"CPU at {stats.cpu_percent:.1f}% exceeds {settings.cpu_threshold}% threshold",
@@ -67,6 +86,15 @@ def rule_based_decision(stats: ContainerStats) -> ScalingDecision:
         )
 
     if stats.memory_percent > settings.memory_threshold:
+        if at_max:
+            return ScalingDecision(
+                action=Action.NONE,
+                reason=f"Memory at {stats.memory_percent:.1f}% but already at the maximum ({settings.max_containers}) replicas",
+                severity=Severity.LOW,
+                summary="At max capacity — can't scale up further",
+                fix_plan=["Continue monitoring", "Raise max_containers if load persists"],
+                source="RULE",
+            )
         return ScalingDecision(
             action=Action.SCALE_UP,
             reason=f"Memory at {stats.memory_percent:.1f}% exceeds {settings.memory_threshold}% threshold",
@@ -80,6 +108,15 @@ def rule_based_decision(stats: ContainerStats) -> ScalingDecision:
         stats.cpu_percent < settings.cpu_low_threshold
         and stats.memory_percent < settings.memory_low_threshold
     ):
+        if at_min:
+            return ScalingDecision(
+                action=Action.NONE,
+                reason=f"CPU {stats.cpu_percent:.1f}% and memory {stats.memory_percent:.1f}% are low, but already at the minimum ({settings.min_containers}) replicas",
+                severity=Severity.LOW,
+                summary="At min capacity — nothing to scale down",
+                fix_plan=["Continue monitoring"],
+                source="RULE",
+            )
         return ScalingDecision(
             action=Action.SCALE_DOWN,
             reason=(

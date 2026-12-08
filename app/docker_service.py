@@ -61,6 +61,34 @@ class DockerService:
             log.warning("Base container '%s' not found", settings.base_container_name)
             return None
 
+    def remove_dead_replicas(self) -> int:
+        """Removes crashed/exited replicas so they don't linger forever.
+
+        `list_managed_containers()` only looks at running containers, so a
+        replica that crashed on its own (not the base container, which gets
+        restarted, not removed) would never be cleaned up or counted against
+        the replica limit again. Called once per monitor cycle.
+        """
+        try:
+            dead = self.client.containers.list(all=True, filters={"status": ["exited", "dead"]})
+        except Exception:
+            log.exception("Failed to list dead containers")
+            return 0
+
+        removed = 0
+        for container in dead:
+            if settings.container_prefix not in container.name:
+                continue
+            if container.name == settings.base_container_name:
+                continue
+            try:
+                container.remove(force=True)
+                removed += 1
+                log.info("Removed dead replica %s", container.name)
+            except Exception:
+                log.exception("Failed to remove dead replica %s", container.name)
+        return removed
+
     # ── Metrics ──────────────────────────────────────────────────
 
     def get_container_stats(self, container: Container) -> ContainerStats | None:

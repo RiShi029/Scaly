@@ -82,6 +82,17 @@ def test_shadow_compare_records_disagreement():
     assert EVAL_STATS.disagreements[0]["ai_action"] == "NONE"
 
 
+def test_shadow_compare_no_longer_disagrees_at_min_replicas():
+    # CPU/mem low, AI correctly says NONE (can't scale down below the
+    # minimum) — before replica_count was threaded through, the rule engine
+    # would still say SCALE_DOWN here, counting as a false disagreement
+    # even though SCALE_DOWN could never execute at 1 replica.
+    stats = _stats("target-app-1", cpu=5.0, mem=10.0)
+    shadow_compare(stats, _ai_decision(Action.NONE), replica_count=1)
+    assert EVAL_STATS.agreements == 1
+    assert EVAL_STATS.disagreements == []
+
+
 def test_label_pending_decisions_labels_old_enough_decision(container_name, monkeypatch):
     monkeypatch.setattr(settings, "monitor_interval_seconds", 15)
     monkeypatch.setattr(settings, "eval_lookahead_cycles", 2)

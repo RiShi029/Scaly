@@ -17,6 +17,7 @@ from app.docker_service import docker_service
 from app.evaluation_service import label_pending_decisions
 from app.memory_service import save_decision, save_snapshot
 from app.models import Action, ContainerStats, ScalingDecision
+from app.restart_backoff import restart_backoff_seconds
 from app.smoothing import RollingWindow
 
 log = logging.getLogger("scaly.scaler")
@@ -29,7 +30,9 @@ class SchedulerState:
     last_raw_stats: ContainerStats | None = None
     last_stats: ContainerStats | None = None  # smoothed — what the decision actually saw
     last_decision: ScalingDecision | None = None
-    last_action_time: float = 0.0
+    last_action_time: float = 0.0  # scale-up/scale-down cooldown only
+    restart_count: int = 0  # consecutive restarts since the container last stayed healthy
+    last_restart_time: float = 0.0
     history: list[dict] = field(default_factory=list)
 
     def record(
@@ -56,6 +59,10 @@ _cpu_window = RollingWindow(maxlen=settings.smoothing_window)
 
 
 def monitor_and_scale() -> None:
+    removed = docker_service.remove_dead_replicas()
+    if removed:
+        log.info("Cleaned up %d dead replica(s)", removed)
+
     base = docker_service.get_base_container()
     if base is None:
         return
@@ -65,26 +72,43 @@ def monitor_and_scale() -> None:
         return
     state.last_raw_stats = raw_stats
 
+    now = time.time()
+    if (
+        state.restart_count > 0
+        and raw_stats.status == "running"
+        and (now - state.last_restart_time) >= settings.restart_backoff_reset_seconds
+    ):
+        # Stayed healthy long enough — this isn't a crash loop anymore.
+        state.restart_count = 0
+
     smoothed_stats = _cpu_window.add(raw_stats)
     state.last_stats = smoothed_stats
 
     decision = decide(smoothed_stats, docker_service.get_current_replica_count())
     state.last_decision = decision
 
-    now = time.time()
-    in_cooldown = (now - state.last_action_time) < settings.cooldown_seconds
-    acted = False
+    if decision.action == Action.RESTART:
+        # Own back-off, not the scale-action cooldown (see app/restart_backoff.py).
+        blocked = (now - state.last_restart_time) < restart_backoff_seconds(state.restart_count)
+    elif decision.action != Action.NONE:
+        blocked = (now - state.last_action_time) < settings.cooldown_seconds
+    else:
+        blocked = False
 
-    if decision.action != Action.NONE and not in_cooldown:
+    acted = False
+    if decision.action != Action.NONE and not blocked:
         acted = _execute(decision, base.name)
         if acted:
-            state.last_action_time = now
             if decision.action == Action.RESTART:
+                state.last_restart_time = now
+                state.restart_count += 1
                 # Pre-restart metrics are meaningless for smoothing the
                 # container's behavior after it comes back up.
                 _cpu_window.reset()
-    elif decision.action != Action.NONE and in_cooldown:
-        log.debug("Decision %s skipped — cooldown active", decision.action)
+            else:
+                state.last_action_time = now
+    elif decision.action != Action.NONE and blocked:
+        log.debug("Decision %s skipped — cooldown/backoff active", decision.action)
 
     # Persisted regardless of which engine decided — this builds the
     # history RAG retrieval draws on, and feeds Phase 4's eval harness,

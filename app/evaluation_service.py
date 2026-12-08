@@ -56,13 +56,18 @@ class EvalStats:
 EVAL_STATS = EvalStats()
 
 
-def shadow_compare(stats: ContainerStats, ai_decision: ScalingDecision) -> None:
+def shadow_compare(
+    stats: ContainerStats, ai_decision: ScalingDecision, replica_count: int | None = None
+) -> None:
     """Records whether the rule engine would have made the same call.
 
     Never affects the actual decision — this is pure bookkeeping for the
-    `/eval-stats` agreement rate.
+    `/eval-stats` agreement rate. `replica_count` is passed through so the
+    rule engine doesn't get scored as "disagreeing" by proposing a
+    SCALE_UP/SCALE_DOWN it could never execute at the fleet's current
+    boundary — the same replica-awareness fix applied to the live decision.
     """
-    rule_decision = rule_based_decision(stats)
+    rule_decision = rule_based_decision(stats, replica_count)
     EVAL_STATS.ai_decisions += 1
     if ai_decision.action == rule_decision.action:
         EVAL_STATS.agreements += 1

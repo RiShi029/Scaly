@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     # judging a past decision against the metrics reading that followed it.
     eval_lookahead_cycles: int = 2
 
+    # Crash-restart back-off (see app/restart_backoff.py) — deliberately
+    # separate from cooldown_seconds, which governs scale-up/scale-down only.
+    restart_backoff_base_seconds: int = 15
+    restart_backoff_cap_seconds: int = 300
+    restart_backoff_reset_seconds: int = 300
+
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SCALY_")
 
 
