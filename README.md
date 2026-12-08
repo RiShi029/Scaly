@@ -203,8 +203,7 @@ This is a personal portfolio project, but issues and suggestions are welcome:
 
 ## 📧 Contact
 
-**Rishi Shivhare**
-Portfolio: [rishishivhare.com/contact](https://rishishivhare.com/contact)
+Portfolio link: [rishishivhare.com/contact](https://rishishivhare.com/contact)
 
 ---
 
