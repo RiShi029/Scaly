@@ -9,11 +9,12 @@ Phase 1 was a working rule-based scaler with real Docker control and real
 load-balancing. Phase 2 added a Groq LLM decision layer with a strict
 output schema, retry-on-invalid-JSON, and a transparent fallback to the
 Phase 1 rule engine whenever the model is unavailable or its output
-doesn't validate. Phase 3 (this one) adds a RAG memory layer (Chroma +
-local embeddings) so the LLM's prompt is grounded in similar past
-snapshots and decisions for that same container, not just the current
-reading. Phase 4 will add an evaluation harness that checks whether
-each decision actually helped.
+doesn't validate. Phase 3 added a RAG memory layer (Chroma + local embeddings) so the
+LLM's prompt is grounded in similar past snapshots and decisions for
+that same container, not just the current reading. Phase 4 (this one)
+adds an evaluation harness: it backtests the AI against the rule
+engine on every decision, and labels past decisions success/neutral/
+backfired once there's been time to see what actually happened.
 
 ## Why this exists
 
@@ -46,8 +47,9 @@ strict `ScalingDecision` schema.
 - **`app/llm_service.py`** — the Groq call: strict schema prompt, Pydantic validation, one retry with the validation error fed back to the model, then it's the caller's problem (i.e. the rule engine's).
 - **`app/smoothing.py`** — a 3-sample rolling average over CPU/memory before a decision is made. Found live: a single `docker stats` snapshot is noisy for bursty workloads (one cycle read 0.2% CPU, the next read 100%); averaging the last few readings filters that without meaningfully delaying a real, sustained spike.
 - **`app/memory_service.py`** — RAG memory. Every snapshot and every decision is embedded (`fastembed`, `BAAI/bge-small-en-v1.5`, baked into the image at build time) and stored in a local Chroma collection, scoped and pruned per container. Before each LLM call, `decision_engine.decide()` pulls the `k` most similar past snapshots/decisions for that container and the prompt is given explicit instructions on how to use them: treat a steady climb across similar past readings as a reason to act proactively, avoid undoing a scale-up that just happened, and raise severity if recent scale-ups haven't brought metrics down.
-- **`app/scaler.py`** — one monitor → decide → act cycle, with a cooldown so decisions don't thrash. Persists a snapshot and decision to memory every cycle, regardless of which engine decided.
-- **`app/main.py`** — FastAPI app; runs the cycle on a background loop and exposes `/status`, `/trigger`, `/scale-up`, `/scale-down`.
+- **`app/evaluation_service.py`** — two backtest signals, both exposed at `/eval-stats`: a shadow comparison (the rule engine runs on every AI-decided cycle's stats too, just for the agreement rate — never acted on) and outcome labeling (each saved decision starts `PENDING` and is judged `eval_lookahead_cycles` cycles later as `SUCCESS`/`NEUTRAL`/`BACKFIRED` against the metrics reading that followed it).
+- **`app/scaler.py`** — one monitor → decide → act cycle, with a cooldown so decisions don't thrash. Persists a snapshot and decision to memory every cycle, regardless of which engine decided, and labels any now-old-enough pending decisions against the current reading.
+- **`app/main.py`** — FastAPI app; runs the cycle on a background loop and exposes `/status`, `/trigger`, `/scale-up`, `/scale-down`, `/llm-stats`, `/eval-stats`.
 
 ## Running it
 
@@ -64,6 +66,7 @@ docker compose up -d --build
 - Traefik dashboard: `http://localhost:8085/dashboard/`
 - Scaly's own API: `http://localhost:9000/status`
 - LLM reliability (schema-validation success/retry/fallback rate): `http://localhost:9000/llm-stats`
+- AI-vs-rule-engine agreement rate and labeled decision outcomes: `http://localhost:9000/eval-stats`
 
 Generate load against `/compute` with a high `iterations` value (or hit it
 in a loop) until CPU crosses 70% — within one monitor cycle Scaly spins up
@@ -84,4 +87,4 @@ pytest
 - [x] Rule-based engine, real Docker control, Traefik load-balancing
 - [x] LLM decision engine (Groq) with strict schema + retry + fallback to the rule engine
 - [x] RAG memory (Chroma + local embeddings) over past snapshots/decisions
-- [ ] Outcome evaluation: label each decision success/neutral/backfired after the fact, backtest AI vs. rule-based agreement
+- [x] Outcome evaluation: label each decision success/neutral/backfired after the fact, backtest AI vs. rule-based agreement
