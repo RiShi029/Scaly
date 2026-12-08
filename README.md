@@ -42,6 +42,7 @@ strict `ScalingDecision` schema.
 - **`app/docker_service.py`** — the only module that talks to Docker; everything else is testable without a daemon.
 - **`app/decision_engine.py`** — `decide()` dispatches to the LLM (if configured) and falls back to `rule_based_decision()` on any failure.
 - **`app/llm_service.py`** — the Groq call: strict schema prompt, Pydantic validation, one retry with the validation error fed back to the model, then it's the caller's problem (i.e. the rule engine's).
+- **`app/smoothing.py`** — a 3-sample rolling average over CPU/memory before a decision is made. Found live: a single `docker stats` snapshot is noisy for bursty workloads (one cycle read 0.2% CPU, the next read 100%); averaging the last few readings filters that without meaningfully delaying a real, sustained spike.
 - **`app/scaler.py`** — one monitor → decide → act cycle, with a cooldown so decisions don't thrash.
 - **`app/main.py`** — FastAPI app; runs the cycle on a background loop and exposes `/status`, `/trigger`, `/scale-up`, `/scale-down`.
 
