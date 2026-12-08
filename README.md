@@ -1,5 +1,7 @@
 # 🧠 Scaly — AI-Powered Docker Auto-Scaler
 
+![tests](https://github.com/RiShi029/Scaly/actions/workflows/tests.yml/badge.svg)
+
 > Watches a container's CPU/memory, decides whether to scale up, scale down, or
 > restart it — using an LLM with a deterministic rule-engine fallback — and
 > actually routes traffic to whatever it creates.
