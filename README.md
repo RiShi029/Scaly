@@ -22,23 +22,6 @@ was deliberately built to close.
 
 ---
 
-## 💡 Origin Story
-
-This project started with a review of another open-source AI-assisted Docker
-auto-scaler (a Java/Spring Boot project also using Groq, pgvector, and a
-Kafka-connected microservice split). That review turned up a real functional
-gap: scaled replicas never got a load-balancer registration or published
-port, so "auto-scaling" only ever changed container *count* — the new
-replicas never actually served any traffic.
-
-Rather than fork or port that codebase, Scaly is an original, from-scratch
-rewrite in Python: the load-balancing gap is solved by design (via Traefik,
-from day one), and the scope was deliberately trimmed — no Kafka, no
-multi-service split, one explainable monitor → decide → act loop — so the
-whole system stays easy to reason about and explain end-to-end.
-
----
-
 ## 🎯 Features
 
 - 🤖 **AI-driven scaling** — a Groq LLM reasons over live metrics and recent logs to decide SCALE_UP / SCALE_DOWN / RESTART / NONE
